@@ -1,0 +1,34 @@
+# CVEM camera module — tunable configuration.
+# Every value is optional; anything omitted falls back to the built-in default.
+# Edit, then restart `streamlit run app.py`. The rPPG self-test
+# (python tests/test_rppg_synthetic.py) should still pass after DSP changes.
+
+# Forehead ROI the heart-rate estimate samples, as fractions of the face box.
+roi:
+  x: [0.30, 0.70]   # horizontal span (left, right). Bigger = more signal, more motion risk.
+  y: [0.12, 0.28]   # vertical span (top, bottom). Keep it on clean forehead skin.
+
+# rPPG heart-rate signal processing.
+rppg:
+  target_fps: 30.0       # internal uniform resample rate; set near your camera's real fps
+  window_seconds: 10.0   # analysis window. Longer = steadier but slower; shorter = faster, noisier
+  min_seconds: 6.0       # seconds of data before any HR is shown
+  hr_band: [0.7, 4.0]    # plausible HR search band in Hz (0.7..4.0 = 42..240 BPM)
+  stale_seconds: 2.0     # no fresh ROI samples within this -> HR marked unavailable
+
+# Heart-rate quality gate (spectral peak prominence -> good/weak/unavailable).
+quality:
+  snr_good: 4.0   # >= this -> "good".  Raise to demand a cleaner signal.
+  snr_weak: 2.0   # >= this -> "weak".  Below -> "unavailable".
+  min_fill: 0.6   # fraction of the window that must be populated before trusting any HR
+
+# Facial emotion.
+emotion:
+  model_name: enet_b0_8_best_vgaf   # EmotiEffLib model (see emotiefflib get_model_list())
+  every_n_frames: 6                 # run emotion every Nth frame. Higher = less CPU, slower updates
+
+# Threshold alerting (used by C10; thresholds kept here for one source of truth).
+alerts:
+  hr_max: 120.0           # alert when HR exceeds this
+  hr_min: 40.0            # alert when HR drops below this
+  sustained_seconds: 10.0 # how long a condition must persist before alerting
