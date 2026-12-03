@@ -1,0 +1,59 @@
+# CVEM camera module — full stack installed up front so Slice 0 de-risks all installs at once.
+# (Comment marks the slice each dependency first becomes used.)
+
+# Slice 0 — dashboard + capture infra
+#
+# The UI is Tk (stdlib) driving cv2.VideoCapture directly. streamlit,
+# streamlit-webrtc and av were removed with the Streamlit dashboard: that path
+# ran four VP8 codec operations over every frame to move an image from a camera
+# on this machine into a process on this machine, and queued the frames it could
+# not keep up with, so display latency grew for as long as the app was open.
+# Measurements in docs/ui_benchmark.md.
+opencv-python>=4.10
+numpy>=1.26
+pillow>=10          # ImageTk — the only way to get a numpy frame into a Tk widget
+psutil>=5.9         # scripts/bench_ui.py only; not imported at runtime
+
+# Slice 1 — face landmarks / ROI / blendshapes / head pose
+mediapipe>=0.10.21
+
+# Slice 2 — facial emotion (EmotiEffLib, ONNX runtime)
+emotiefflib>=1.1
+onnxruntime>=1.18
+
+# Slice 3 — rPPG signal processing
+scipy>=1.11
+
+# Slice 4+ — config (optional)
+PyYAML>=6
+
+# Tests — python -m pytest tests/
+pytest>=8
+
+# ---------------------------------------------------------------------------
+# Speech module — microphone -> Silero VAD -> wav2vec2 SER.
+#
+# torch is CPU-only on purpose: the default wheel bundles ~2 GB of CUDA the
+# project never uses. The --extra-index-url line must stay above the pins.
+#
+# The torch/torchaudio/speechbrain versions are PINNED, not floated, and the
+# reason is not cosmetic (measured 2026-08-02, Python 3.13):
+#   * speechbrain 1.1.0 registers deprecation-redirect LazyModules in
+#     sys.modules. Any inspect.getmodule() call touches their __file__ and
+#     triggers a failing import of speechbrain.integrations.k2_fsa (k2 has no
+#     Windows wheels). hyperpyyaml calls pydoc.locate() -> model never loads.
+#   * speechbrain 1.0.3 avoids that, but calls torchaudio.list_audio_backends(),
+#     which torchaudio REMOVED in 2.9.
+# The intersection is speechbrain 1.0.3 + torchaudio 2.8. Do not bump either
+# without re-running tests/test_speech_windowing.py and a live smoke test.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0
+torchaudio==2.8.0
+speechbrain==1.0.3
+transformers>=4.40,<5     # 5.x untested against speechbrain 1.0.3
+silero-vad>=6.0           # model weights ship inside the wheel — no download
+sounddevice>=0.5          # PortAudio mic capture at 16 kHz mono float32
+soundfile>=0.13           # WAV I/O for the offline evaluation path
+
+# ---- EEG (docs/eeg_module.md) ----
+pyserial>=3.5             # NeuroSky MindWave Mobile 2 over its Bluetooth COM port (ThinkGear)

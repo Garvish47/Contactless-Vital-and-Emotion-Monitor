@@ -1,0 +1,188 @@
+# CVEM camera module — tunable configuration.
+# Every value is optional; anything omitted falls back to the built-in default.
+# Edit, then restart `streamlit run app.py`. The rPPG self-test
+# (python tests/test_rppg_synthetic.py) should still pass after DSP changes.
+
+# Forehead ROI the heart-rate estimate samples, as fractions of the face box.
+roi:
+  x: [0.30, 0.70]   # horizontal span (left, right). Bigger = more signal, more motion risk.
+  y: [0.12, 0.28]   # vertical span (top, bottom). Keep it on clean forehead skin.
+
+# rPPG heart-rate signal processing.
+rppg:
+  target_fps: 30.0       # internal uniform resample rate; set near your camera's real fps
+  window_seconds: 10.0   # analysis window. Longer = steadier but slower; shorter = faster, noisier
+  min_seconds: 6.0       # seconds of data before any HR is shown
+  hr_band: [0.7, 4.0]    # plausible HR search band in Hz (0.7..4.0 = 42..240 BPM)
+  stale_seconds: 2.0     # no fresh ROI samples within this -> HR marked unavailable
+
+# Heart-rate quality gate (spectral peak prominence -> good/weak/unavailable).
+quality:
+  snr_good: 4.0   # >= this -> "good".  Raise to demand a cleaner signal.
+  snr_weak: 2.0   # >= this -> "weak".  Below -> "unavailable".
+  min_fill: 0.6   # fraction of the window that must be populated before trusting any HR
+
+# Facial emotion.
+emotion:
+  model_name: enet_b0_8_best_vgaf   # EmotiEffLib model (see emotiefflib get_model_list())
+  every_n_frames: 6                 # run emotion every Nth frame. Higher = less CPU, slower updates
+
+# Threshold alerting (C10 / SRS FR-13, cvem/alerts.py). Shown as a red strip
+# across the top of the video and logged per row as `alerts`.
+alerts:
+  enabled: true
+  hr_max: 120.0           # alert when the shown HR stays above this...
+  hr_min: 40.0            # ...or below this (rPPG cannot read under ~42 bpm, so this needs radar)
+  sustained_seconds: 10.0 # how long a condition must persist before alerting
+  clear_seconds: 3.0      # how long it must be gone before the alert clears (no flicker)
+  hr_qualities: [good, weak]   # HR readings allowed to raise an alert ([good] = stricter)
+  # Sustained negative-affect states from fusion. stress must hold sustained_seconds;
+  # hidden_anxiety alerts as soon as fusion labels it (fusion already sustained it).
+  # [] turns the affect alert off.
+  affect_states: [stress, hidden_anxiety]
+
+# Speech emotion module. See docs/fusion_contract.md §2.2 and Speech_Module_Handoff.md.
+speech:
+  enabled: true
+  sample_rate: 16000            # capture directly at 16 kHz mono float32; never resample
+  # Startup microphone only — the dashboard's "🎤 Microphone" dropdown is the
+  # live control, and changing it there takes effect immediately without a
+  # restart. Leave null to follow the Windows default input.
+  #   null            follow the system default
+  #   2               PortAudio device index (but indices shift when devices
+  #                   are plugged in — prefer a name if you pin this)
+  #   Microphone Array   name substring, matched by PortAudio
+  device: null
+  window_seconds: 4.0           # sliding analysis window fed to the SER model
+  hop_seconds: 1.0              # how often a new window is scored
+  vad_threshold: 0.5            # Silero VAD speech probability per chunk
+  vad_min_active_fraction: 0.3  # below this fraction of speech in the window -> skip inference
+  smoothing_alpha: 0.3          # EMA over probability vectors (NOT majority voting)
+  confidence_threshold: 0.4     # below this, report the label but mark it low-confidence
+  stale_seconds: 5.0            # silence longer than this resets the EMA, so a mood
+                                # from before a long pause is never shown as current
+  # SpeechBrain wav2vec2-IEMOCAP (78.7%) and superb/wav2vec2-base-superb-er (62.6%)
+  # measured within 2 ms of each other per window, so the accurate one is the default.
+  # Switch to superb/wav2vec2-base-superb-er if CPU contention ever demands it.
+  model_name: speechbrain/emotion-recognition-wav2vec2-IEMOCAP
+  # Measured on an i5-11320H (4 cores): 619/617/620/622 ms per 4 s window at
+  # 1/2/3/4 threads. The model does not parallelise, so taking one core costs
+  # speech nothing and leaves three for MediaPipe, rPPG and the dashboard.
+  num_threads: 1
+
+# Valence x arousal fusion. Everything here is tuning — see docs/fusion_contract.md §4-5.
+fusion:
+  rate_hz: 1.0
+  max_age_seconds:              # a modality older than this is excluded (weight 0)
+    face: 3.0
+    speech: 5.0
+    radar: 8.0
+    rppg: 8.0
+    eeg: 4.0
+  min_axis_weight: 0.30         # total reliability below this -> that axis is unavailable
+  arousal_high: 0.50            # arousal at/above this counts as activated
+  valence_neutral_lo: -0.15     # valence at/above this is "not negative"
+  valence_positive_hi: 0.40     # valence at/above this is clearly positive -> excitement
+  discordance_min: 0.40         # minimum D before hidden anxiety can fire
+  sustain_seconds: 8.0          # the conjunction must hold this long — no single-sample flags
+  r_min: 0.50                   # per-axis reliability floor for any discordance claim
+  physiology_weights:           # how HR / HRV / BR combine into the arousal axis
+    hr: 0.50                    # camera rPPG gives HR only (no beat-to-beat RR -> no HRV),
+    hrv: 0.35                   # so rPPG arousal = clamp(0.50 * z_hr): +1 SD above baseline
+    br: 0.15                    # already reaches arousal_high. Tune against real sessions.
+  speech_full_vad_fraction: 0.6 # speech reliability grows with the window's speech share up to this
+  rppg_reliability:             # camera HR quality gate -> fusion weight
+    good: 0.9
+    weak: 0.5
+  radar_reliability: 0.9        # weight of a valid radar reading (radar deferred)
+
+# Per-session personal baseline for the arousal axis. Absolute BPM is meaningless
+# across subjects, so arousal is z-scored against the subject's own quiet period.
+baseline:
+  capture_seconds: 60.0
+  require_clean_baseline: true  # no baseline -> arousal is None, never a guessed value.
+                                # false: arousal starts after 10 s of baseline (demo use only)
+  hr_sd_floor_bpm: 3.0          # a very steady baseline must not turn 2 bpm of noise into "stress"
+  br_sd_floor_bpm: 1.0
+
+# Valence/arousal coordinates, shared by BOTH face and speech so they cannot drift apart.
+# Seeds from the circumplex; expected to move during calibration. The arousal column is
+# used ONLY for the discordance index, never for fused arousal (fusion_contract.md §1.1).
+# Omitted labels fall back to the built-in defaults in cvem/core/config.py.
+affect_map:
+  neutral:   {valence:  0.00, arousal: -0.10}
+  happy:     {valence:  0.80, arousal:  0.50}
+  sad:       {valence: -0.70, arousal: -0.40}
+  angry:     {valence: -0.70, arousal:  0.70}
+  fearful:   {valence: -0.70, arousal:  0.80}
+  surprised: {valence:  0.10, arousal:  0.75}
+  disgust:   {valence: -0.60, arousal:  0.30}
+  contempt:  {valence: -0.40, arousal:  0.10}
+
+# Radar vitals module (docs/radar_module.md). Radar HR is shown first; camera
+# rPPG HR takes over whenever the radar reading is invalid. Values below are
+# starting points from the 2026-11-29 plan and are expected to be tuned.
+radar:
+  enabled: false           # 2026-12-01: radar part could not be sourced; EEG replaces it. Set true to use the simulator/replay
+  source: synthetic        # synthetic | replay | serial  (serial lands once the part is chosen)
+  port: null               # serial only, e.g. COM5; the dashboard picker is the live control
+  baud: 1382400            # LD6002-class default. Use an FT232/CH343 adapter: CP2102 reportedly can't
+  replay_path: null        # replay only: path to the Zenodo db_records.zip, e.g.
+                           #   C:/Users/you/Downloads/radar_dataset/db_records.zip
+  replay_recording: P001/Sitting/Rest   # P###/{Sitting|Lying}/{Rest|Post-exercise}
+  phase_rate_hz: 20.0      # raw chest-phase sample rate our DSP expects
+  window_seconds: 20.0     # DSP window. BR at 9/min needs ~20 s of data to resolve
+  hr_band_hz: [1.0, 2.5]   # 60..150 bpm
+  br_band_hz: [0.15, 0.5]  # 9..30 breaths/min
+  selector_return_seconds: 3.0   # radar must stay valid this long before HR switches back from camera
+  record: false            # write raw radar samples to record_dir for later replay
+  record_dir: logs/radar
+  validity:                # any rule failing -> radar invalid -> camera HR shown
+    max_gap_seconds: 2.0           # no samples for longer -> "no data"
+    distance_m: [0.4, 1.5]         # outside -> "move closer" / "move further"
+    hr_bpm: [60.0, 150.0]          # outside -> "HR out of range"
+    br_bpm: [9.0, 30.0]            # outside -> "BR out of range"
+    max_hr_jump_bpm_per_s: 15.0    # bigger jump between readings -> "unstable"
+    min_seconds: 10.0              # less buffered data -> "warming up"
+    dsp_snr_min: 8.0               # our DSP below this -> "weak signal" (affects the DSP value only).
+                                   # Synthetic: real signal 14-40, empty room up to ~6. Retune on real data.
+  synthetic:               # the simulated radar used until hardware arrives
+    hr_bpm: 72.0
+    br_bpm: 15.0
+    distance_m: 0.8
+    scenario: steady       # steady | motion | no_person | out_of_range | disconnect | hr_ramp
+    seed: 0
+
+# EEG arousal modality (docs/eeg_module.md). A contact sensor, added on 2026-12-01
+# when radar could not be sourced. Hardware: NeuroSky MindWave Mobile 2 (one dry
+# forehead electrode at Fp1, ear-clip reference, 512 Hz raw over Bluetooth serial).
+# Feeds the AROUSAL axis only. Values are starting points and are expected to be tuned.
+eeg:
+  enabled: true
+  source: synthetic        # synthetic | thinkgear | replay
+  replay_path: null        # replay: SAM 40 folder or zip, e.g. C:/Users/you/Downloads/SAM40
+  replay_subject: 1        # replay: which SAM 40 subject to play (relax trials first = baseline)
+  port: null               # thinkgear: the headset's Bluetooth COM port, e.g. COM7 (pair it in Windows first)
+  baud: 57600              # thinkgear default
+  sample_rate_hz: 512.0    # MindWave Mobile 2 raw rate
+  channels: [Fp1]
+  frontal_left: Fp1        # blink detection
+  frontal_right: null      # single-channel headset: no alpha asymmetry
+  mains_hz: 50.0           # India mains (notch)
+  epoch_seconds: 2.0       # one feature epoch, computed once a second
+  smooth_seconds: 10.0     # shown arousal = median of clean epochs in this window
+  baseline_seconds: 60.0   # per-session quiet period; arousal is None until it is captured
+  arousal_z_scale: 3.0     # a z-score of this size maps to arousal +-1
+  validity:
+    max_gap_seconds: 2.0       # no samples for longer -> "no data"
+    min_seconds: 8.0           # less continuous data -> "warming up"
+    max_contact_badness: 0.25  # headset fit value above this -> "poor contact" (ThinkGear poor_signal 50/200)
+    flat_uv: 0.5               # channel SD below this -> "poor contact"
+    max_rms_uv: 100.0          # channel RMS above this -> "poor contact"
+    blink_ptp_uv: 150.0        # forehead peak-to-peak below 8 Hz above this -> "blink"
+    emg_ratio_max: 0.20        # 30-45 Hz share of 1-45 Hz power above this -> "muscle" (talking, jaw). Synthetic rest ~0.03
+    min_clean_fraction: 0.5    # fewer clean epochs in the smoothing window -> invalid
+  synthetic:
+    scenario: steady       # steady | arousal_ramp | blink | speaking | poor_contact | disconnect
+    seed: 0
+    quiet_seconds: 70.0    # no events before this, so the 60 s baseline stays clean

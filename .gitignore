@@ -1,0 +1,58 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# ---- Virtual environments ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- Auto-downloaded model files (fetched on first run) ----
+models/
+*.task
+*.onnx
+*.pt
+*.h5
+# SpeechBrain's hparams hardcode this relative save_path for the wav2vec2 hub
+# cache, so it lands at the project root regardless of the savedir we pass.
+wav2vec2_checkpoints/
+
+# ---- Speech inference trace (rotating JSONL, local diagnostics only) ----
+logs/
+
+# ---- Stale venvs from other machines, renamed aside 2026-08-02; safe to delete ----
+.venv-DEAD-*/
+
+# ---- Session exports / runtime output (metrics logs are local-only) ----
+cvem_session_*.json
+sessions/
+*.log
+
+# ---- Generated repo dump (repomix) ----
+repomix-output.xml
+
+# ---- Testing / tooling caches ----
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Streamlit ----
+.streamlit/secrets.toml
+
+# ---- Editors / IDEs ----
+.vscode/
+.idea/
+*.swp
+*~
+
+# ---- OS cruft ----
+.DS_Store
+Thumbs.db
